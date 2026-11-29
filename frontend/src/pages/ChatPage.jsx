@@ -1,9 +1,22 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ImagePlus, MessageCircle, Plus, Reply, Send, Users, LogOut, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  Camera,
+  ImagePlus,
+  LogOut,
+  MessageCircle,
+  Pencil,
+  Plus,
+  Reply,
+  Send,
+  Users,
+  X,
+} from 'lucide-react';
 import clsx from 'clsx';
 import { chatApi, mediaApi, userApi } from '../api/endpoints';
+import Lightbox from '../components/Lightbox';
 import { Avatar, EmptyState, Modal, PageLoader, RetryImage, Spinner } from '../components/ui';
 import { useCursorList } from '../hooks/useCursorList';
 import { errorMessage } from '../lib/errors';
@@ -11,6 +24,117 @@ import { clockTime, timeAgo } from '../lib/format';
 import { useAuth } from '../store/auth';
 import { useRealtime } from '../store/realtime';
 import { toast } from '../store/toast';
+
+/** Ảnh nhóm chat: ảnh đã tải lên hoặc biểu tượng mặc định. */
+function GroupChatAvatar({ conv, size = 44 }) {
+  if (conv?.avatar_url) {
+    return (
+      <RetryImage
+        src={conv.avatar_url}
+        alt={conv.title}
+        className="shrink-0 rounded-full object-cover"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+  return (
+    <span
+      className="flex shrink-0 items-center justify-center rounded-full bg-amber-100 text-ink"
+      style={{ width: size, height: size }}
+    >
+      <Users className="h-5 w-5" />
+    </span>
+  );
+}
+
+/** UPDATE_CHAT_01: đổi tên và ảnh nhóm chat sau khi tạo. */
+function EditGroupChat({ conv, open, onClose }) {
+  const qc = useQueryClient();
+  const fileRef = useRef(null);
+  const [title, setTitle] = useState(conv.title);
+  const [avatarUrl, setAvatarUrl] = useState(conv.avatar_url || '');
+  const [uploading, setUploading] = useState(false);
+  const save = useMutation({
+    mutationFn: () => chatApi.updateConversation(conv.id, { title, avatar_url: avatarUrl }),
+    onSuccess: (updated) => {
+      qc.setQueryData(['conversation', conv.id], updated);
+      qc.invalidateQueries({ queryKey: ['conversations'] });
+      toast.success('Đã cập nhật nhóm chat');
+      onClose();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const pick = async (file) => {
+    if (!file) return;
+    setUploading(true);
+    try {
+      const res = await mediaApi.upload(file, 'avatar');
+      setAvatarUrl(res.url);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setUploading(false);
+    }
+  };
+  return (
+    <Modal open={open} onClose={onClose} title="Chỉnh sửa nhóm chat">
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <div className="flex items-center gap-4">
+          <GroupChatAvatar conv={{ ...conv, avatar_url: avatarUrl }} size={72} />
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              pick(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => fileRef.current?.click()}
+            disabled={uploading}
+          >
+            {uploading ? <Spinner className="h-4 w-4" /> : <Camera className="h-4 w-4" />} Đổi ảnh nhóm
+          </button>
+          {avatarUrl && (
+            <button
+              type="button"
+              className="text-sm text-muted hover:underline"
+              onClick={() => setAvatarUrl('')}
+            >
+              Gỡ ảnh
+            </button>
+          )}
+        </div>
+        <div>
+          <label className="label" htmlFor="group-chat-title">
+            Tên nhóm chat
+          </label>
+          <input
+            id="group-chat-title"
+            className="input"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            maxLength={100}
+            required
+          />
+        </div>
+        <button className="btn-primary w-full" disabled={!title.trim() || uploading || save.isPending}>
+          Lưu thay đổi
+        </button>
+      </form>
+    </Modal>
+  );
+}
 
 function NewGroupChat({ open, onClose }) {
   const navigate = useNavigate();
@@ -103,9 +227,7 @@ function ConversationList({ activeId }) {
                   {c.type === 'DIRECT' ? (
                     <Avatar user={other} size={44} />
                   ) : (
-                    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-amber-100 text-ink">
-                      <Users className="h-5 w-5" />
-                    </span>
+                    <GroupChatAvatar conv={c} size={44} />
                   )}
                   {isOnline && (
                     <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-success" />
@@ -157,6 +279,8 @@ function Conversation({ id }) {
   const [text, setText] = useState('');
   const [uploading, setUploading] = useState(false);
   const [replyTo, setReplyTo] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const [viewing, setViewing] = useState(null);
   const inputRef = useRef(null);
   const fileRef = useRef(null);
   const bottomRef = useRef(null);
@@ -330,9 +454,7 @@ function Conversation({ id }) {
         {c?.type === 'DIRECT' ? (
           <Avatar user={others[0]} size={40} showOnline />
         ) : (
-          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-ink">
-            <Users className="h-5 w-5" />
-          </span>
+          <GroupChatAvatar conv={c} size={40} />
         )}
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold">{c?.title}</p>
@@ -344,6 +466,11 @@ function Conversation({ id }) {
               : `${c?.members.length || 0} thành viên`}
           </p>
         </div>
+        {c?.type === 'GROUP' && (
+          <button className="btn-ghost px-3" onClick={() => setEditing(true)} title="Đổi tên, ảnh nhóm chat">
+            <Pencil className="h-4 w-4" />
+          </button>
+        )}
         {c?.type === 'GROUP' && (
           <button
             className="btn-ghost px-3"
@@ -415,13 +542,18 @@ function Conversation({ id }) {
                         className="mb-1 max-h-72 rounded-2xl"
                       />
                     ) : (
-                      <a href={m.file_url} target="_blank" rel="noreferrer">
+                      <button
+                        type="button"
+                        className="block cursor-zoom-in"
+                        onClick={() => setViewing(m.file_url)}
+                        aria-label="Xem ảnh"
+                      >
                         <RetryImage
                           src={m.file_url}
                           onLoad={onMediaLoad}
                           className="mb-1 max-h-72 rounded-2xl"
                         />
-                      </a>
+                      </button>
                     ))}
                   {m.content && (
                     <p
@@ -521,6 +653,8 @@ function Conversation({ id }) {
           <Send className="h-4 w-4" />
         </button>
       </form>
+      {viewing && <Lightbox items={[{ url: viewing, type: 'IMAGE' }]} onClose={() => setViewing(null)} />}
+      {editing && c && <EditGroupChat conv={c} open={editing} onClose={() => setEditing(false)} />}
     </div>
   );
 }

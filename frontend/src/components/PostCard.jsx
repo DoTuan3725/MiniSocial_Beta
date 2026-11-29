@@ -21,6 +21,7 @@ import { errorMessage } from '../lib/errors';
 import { PRIVACY_LABEL, compactNumber, timeAgo } from '../lib/format';
 import { toast } from '../store/toast';
 import CommentThread from './CommentThread';
+import Lightbox from './Lightbox';
 import ReportDialog from './ReportDialog';
 import { Avatar, Modal, RetryImage, Spinner, UserLink } from './ui';
 
@@ -65,7 +66,7 @@ function MediaTile({ m, single }) {
  * 3 tệp: ô lớn bên trái + 2 ô nhỏ (BG_MEDIA_01: trước đây ô thứ 3 bị lệch/che);
  * từ 4 tệp: lưới 2x2, ô cuối hiện +N.
  */
-function MediaGrid({ media }) {
+function MediaGrid({ media, onOpen }) {
   if (!media?.length) return null;
   const shown = media.slice(0, 4);
   const count = shown.length;
@@ -87,16 +88,26 @@ function MediaGrid({ media }) {
           )}
         >
           {m.media_type === 'IMAGE' && m.status !== 'PROCESSING' && m.status !== 'FAILED' ? (
-            <a href={m.file_url} target="_blank" rel="noreferrer" className="block h-full">
+            <button
+              type="button"
+              className="block h-full w-full cursor-zoom-in"
+              onClick={() => onOpen(m.id)}
+              aria-label={`Xem ảnh ${i + 1}`}
+            >
               <MediaTile m={m} single={count === 1} />
-            </a>
+            </button>
           ) : (
             <MediaTile m={m} single={count === 1} />
           )}
           {i === 3 && media.length > 4 && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-ink-900/55 text-2xl font-bold text-white">
+            <button
+              type="button"
+              onClick={() => onOpen(m.id)}
+              className="absolute inset-0 flex items-center justify-center bg-ink-900/55 text-2xl font-bold text-white"
+              aria-label={`Xem thêm ${media.length - 4} ảnh`}
+            >
               +{media.length - 4}
-            </div>
+            </button>
           )}
         </div>
       ))}
@@ -158,6 +169,7 @@ export default function PostCard({ post: initial, queryKeys = [['feed']] }) {
   const [sharing, setSharing] = useState(false);
   const [shareText, setShareText] = useState('');
   const [report, setReport] = useState(null);
+  const [viewer, setViewer] = useState(null);
   useEffect(() => setPost(initial), [initial]);
 
   // BG_MEDIA_01: ảnh bài viết được Celery nén nền. Khi còn tệp PROCESSING thì hỏi lại
@@ -288,7 +300,21 @@ export default function PostCard({ post: initial, queryKeys = [['feed']] }) {
         )}
       </div>
 
-      <MediaGrid media={post.media} />
+      <MediaGrid
+        media={post.media}
+        onOpen={(mediaId) => {
+          const ready = post.media.filter((x) => x.status !== 'PROCESSING' && x.status !== 'FAILED');
+          const items = ready.map((x) => ({ url: x.file_url, type: x.media_type }));
+          setViewer({
+            items,
+            start: Math.max(
+              0,
+              ready.findIndex((x) => x.id === mediaId),
+            ),
+          });
+        }}
+      />
+      {viewer && <Lightbox items={viewer.items} startIndex={viewer.start} onClose={() => setViewer(null)} />}
 
       <div className="flex items-center justify-between px-4 py-2 text-xs text-muted">
         <span>{post.likes_count > 0 && `${compactNumber(post.likes_count)} lượt thích`}</span>
