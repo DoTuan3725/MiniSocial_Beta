@@ -45,6 +45,7 @@
 | `common/text.py` | Bleach lọc HTML, Unidecode bỏ dấu. |
 | `common/badwords.py, data/badwords_vi.txt` | Bộ lọc từ thô tục tiếng Việt bằng Regex. |
 | `common/stats.py, health.py, permissions.py, schema.py` | Đếm theo ngày, health check DB/Redis, quyền IsSystemAdmin, schema Swagger. |
+| `common/middleware.py` | Gắn `Cache-Control: private, no-store` cho mọi phản hồi `/api/` để CDN không cache nhầm dữ liệu riêng của người dùng. |
 
 ## Backend - apps/authentication (UC-01→06)
 
@@ -142,6 +143,8 @@
 | `components/AppShell.jsx` | Khung ứng dụng: thanh trên, điều hướng trái/dưới (mobile), người liên hệ online, huy hiệu chưa đọc. |
 | `components/PostCard.jsx, PostComposer.jsx, CommentThread.jsx` | Thẻ bài viết (like, bình luận, chia sẻ, sửa, ghim, báo cáo), soạn bài kèm ảnh, cây bình luận. |
 | `components/FriendButton.jsx, ReportDialog.jsx, ui.jsx` | Nút trạng thái kết bạn, hộp báo cáo, thành phần dùng chung (Avatar, RetryImage, Modal, Tabs...). |
+| `components/ConfirmDialog.jsx` | Hộp thoại xác nhận trong web (`await confirmDialog({...})`), thay cho `window.confirm`. |
+| `components/Lightbox.jsx` | Xem ảnh/video toàn màn hình trong web: chuyển ảnh, phóng to, Esc để đóng. |
 | `pages/auth/*` | Đăng nhập (mật khẩu/OTP), đăng ký, kích hoạt OTP, quên mật khẩu. |
 | `pages/*` | Bảng tin, trang cá nhân, bạn bè, tìm kiếm, nhóm, chi tiết nhóm, chat, thông báo, bài viết, cài đặt. |
 | `pages/admin/AdminPage.jsx` | Thống kê (biểu đồ), xử lý báo cáo, quản lý người dùng. |
