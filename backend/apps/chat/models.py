@@ -49,6 +49,8 @@ class Message(BaseModel):
     content = models.TextField(blank=True, default="")
     file_url = models.CharField(max_length=500, blank=True, default="")
     file_type = models.CharField(max_length=10, blank=True, default="")  # IMAGE | VIDEO
+    # BG_CHAT_01: trả lời một tin nhắn cụ thể trong cùng cuộc trò chuyện (tự tham chiếu)
+    reply_to = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="replies")
 
     class Meta:
         db_table = "messages"

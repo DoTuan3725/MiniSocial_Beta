@@ -1,5 +1,7 @@
 """CHAT SERVICE: hội thoại 1-1 / nhóm, tin nhắn, đã xem, typing, presence."""
 
+import uuid
+
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
@@ -62,6 +64,18 @@ def conversation_payload(conv, user):
     }
 
 
+def reply_preview(msg):
+    """Trích đoạn tin nhắn gốc để hiển thị phía trên câu trả lời."""
+    if msg is None:
+        return None
+    return {
+        "id": str(msg.id),
+        "sender_id": str(msg.sender_id),
+        "content": msg.content[:200],
+        "file_type": msg.file_type,
+    }
+
+
 def message_payload(msg, client_id=None):
     data = {
         "id": str(msg.id),
@@ -70,6 +84,7 @@ def message_payload(msg, client_id=None):
         "content": msg.content,
         "file_url": msg.file_url,
         "file_type": msg.file_type,
+        "reply_to": reply_preview(msg.reply_to) if msg.reply_to_id else None,
         "created_at": msg.created_at.isoformat(),
     }
     if client_id:
@@ -172,11 +187,11 @@ def remove_member(user, conversation_id, target_id):
 # ------------------------------------------------------------------ Tin nhắn
 def messages_queryset(user, conversation_id):
     assert_member(user, conversation_id)
-    return Message.objects.filter(conversation_id=conversation_id)
+    return Message.objects.filter(conversation_id=conversation_id).select_related("reply_to")
 
 
 @transaction.atomic
-def send_message(user, conversation_id, content="", file_url="", file_type="", client_id=None):
+def send_message(user, conversation_id, content="", file_url="", file_type="", client_id=None, reply_to_id=None):
     m = assert_member(user, conversation_id)
     content = sanitize_text(content, 5000)
     file_url = (file_url or "").strip()
@@ -189,9 +204,19 @@ def send_message(user, conversation_id, content="", file_url="", file_type="", c
         other = next((i for i in ids if i != str(user.id)), None)
         if other and user_services.is_blocked(user.id, other):
             raise PermissionDenied("Không thể nhắn tin do quan hệ chặn")
+    reply_to = None
+    if reply_to_id:
+        try:
+            reply_to_id = uuid.UUID(str(reply_to_id))
+        except ValueError:
+            raise ServiceError("Mã tin nhắn được trả lời không hợp lệ")
+        reply_to = Message.objects.filter(id=reply_to_id, conversation_id=conversation_id).first()
+        if reply_to is None:
+            raise NotFound("Tin nhắn được trả lời không tồn tại trong cuộc trò chuyện này")
     msg = Message.objects.create(
         conversation_id=conversation_id,
         sender=user,
+        reply_to=reply_to,
         content=content,
         file_url=file_url,
         file_type=file_type if file_type in ("IMAGE", "VIDEO") else ("IMAGE" if file_url else ""),

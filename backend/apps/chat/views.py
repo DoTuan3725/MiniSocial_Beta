@@ -26,6 +26,7 @@ class SendSerializer(serializers.Serializer):
     file_url = serializers.CharField(max_length=500, required=False, allow_blank=True)
     file_type = serializers.CharField(max_length=10, required=False, allow_blank=True)
     client_id = serializers.CharField(max_length=64, required=False, allow_blank=True)
+    reply_to_id = serializers.UUIDField(required=False, allow_null=True)
 
 
 class ConversationListView(APIView):
