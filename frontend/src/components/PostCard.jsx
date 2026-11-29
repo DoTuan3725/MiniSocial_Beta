@@ -21,6 +21,7 @@ import { errorMessage } from '../lib/errors';
 import { PRIVACY_LABEL, compactNumber, timeAgo } from '../lib/format';
 import { toast } from '../store/toast';
 import CommentThread from './CommentThread';
+import { confirmDialog } from './ConfirmDialog';
 import Lightbox from './Lightbox';
 import ReportDialog from './ReportDialog';
 import { Avatar, Modal, RetryImage, Spinner, UserLink } from './ui';
@@ -276,7 +277,15 @@ export default function PostCard({ post: initial, queryKeys = [['feed']] }) {
           onEdit={() => setEditing(true)}
           onPin={() => pin.mutate()}
           onReport={() => setReport({ type: 'POST', id: post.id })}
-          onDelete={() => window.confirm('Xóa bài viết này?') && remove.mutate()}
+          onDelete={async () => {
+            const ok = await confirmDialog({
+              title: 'Xóa bài viết?',
+              message: 'Bài viết sẽ bị gỡ khỏi bảng tin và trang cá nhân.',
+              confirmText: 'Xóa',
+              danger: true,
+            });
+            if (ok) remove.mutate();
+          }}
         />
       </header>
 

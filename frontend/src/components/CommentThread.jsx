@@ -5,6 +5,7 @@ import { errorMessage } from '../lib/errors';
 import { timeAgo } from '../lib/format';
 import { useAuth } from '../store/auth';
 import { toast } from '../store/toast';
+import { confirmDialog } from './ConfirmDialog';
 import { Avatar, Spinner, UserLink } from './ui';
 
 /** onCancel (tuỳ chọn): hiện nút Hủy và cho phép bấm Esc để đóng ô trả lời / sửa (UPDATE_COMMENT_01). */
@@ -111,7 +112,15 @@ function CommentNode({ node, postId, depth }) {
           {node.can_delete && (
             <button
               className="font-semibold hover:underline"
-              onClick={() => window.confirm('Xóa bình luận này và các trả lời?') && remove.mutate()}
+              onClick={async () => {
+                const ok = await confirmDialog({
+                  title: 'Xóa bình luận?',
+                  message: 'Bình luận này và các trả lời bên dưới sẽ bị xóa.',
+                  confirmText: 'Xóa',
+                  danger: true,
+                });
+                if (ok) remove.mutate();
+              }}
             >
               Xóa
             </button>
