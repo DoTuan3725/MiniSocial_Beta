@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Heart,
   MessageCircle,
@@ -22,41 +22,79 @@ import { PRIVACY_LABEL, compactNumber, timeAgo } from '../lib/format';
 import { toast } from '../store/toast';
 import CommentThread from './CommentThread';
 import ReportDialog from './ReportDialog';
-import { Avatar, Modal, RetryImage, UserLink } from './ui';
+import { Avatar, Modal, RetryImage, Spinner, UserLink } from './ui';
 
 const PRIVACY_ICON = { PUBLIC: Globe2, FRIENDS: Users, PRIVATE: Lock };
 
+function MediaTile({ m, single }) {
+  if (m.status === 'PROCESSING') {
+    return (
+      <div className="flex h-full min-h-48 w-full flex-col items-center justify-center gap-2 text-sm text-muted">
+        <Spinner />
+        Đang xử lý {m.media_type === 'VIDEO' ? 'video' : 'ảnh'}...
+      </div>
+    );
+  }
+  if (m.status === 'FAILED') {
+    return (
+      <div className="flex h-full min-h-48 w-full items-center justify-center p-4 text-center text-sm text-muted">
+        Không xử lý được tệp này
+      </div>
+    );
+  }
+  if (m.media_type === 'VIDEO') {
+    return (
+      <video
+        src={m.file_url}
+        controls
+        preload="metadata"
+        className={clsx('w-full bg-black object-contain', single ? 'max-h-[560px]' : 'h-full')}
+      />
+    );
+  }
+  return (
+    <RetryImage
+      src={m.file_url}
+      className={clsx('w-full object-cover', single ? 'max-h-[560px]' : 'h-full')}
+    />
+  );
+}
+
+/**
+ * Lưới ảnh/video của bài viết. 1 tệp: hiển thị nguyên; 2 tệp: 2 ô vuông;
+ * 3 tệp: ô lớn bên trái + 2 ô nhỏ (BG_MEDIA_01: trước đây ô thứ 3 bị lệch/che);
+ * từ 4 tệp: lưới 2x2, ô cuối hiện +N.
+ */
 function MediaGrid({ media }) {
   if (!media?.length) return null;
   const shown = media.slice(0, 4);
+  const count = shown.length;
   return (
-    <div className={clsx('grid gap-0.5 bg-line', shown.length > 1 ? 'grid-cols-2' : 'grid-cols-1')}>
+    <div
+      className={clsx(
+        'grid gap-0.5 bg-line',
+        count === 1 && 'grid-cols-1',
+        count === 2 && 'aspect-[2/1] grid-cols-2',
+        count >= 3 && 'aspect-square grid-cols-2 grid-rows-2',
+      )}
+    >
       {shown.map((m, i) => (
         <div
           key={m.id}
           className={clsx(
-            'relative bg-ink-50',
-            shown.length === 3 && i === 0 && 'row-span-2',
-            shown.length > 1 && 'aspect-square',
+            'relative min-h-0 overflow-hidden bg-ink-50',
+            count === 3 && i === 0 && 'row-span-2',
           )}
         >
-          {m.media_type === 'VIDEO' ? (
-            <video
-              src={m.file_url}
-              controls
-              preload="metadata"
-              className="h-full max-h-[560px] w-full bg-black object-contain"
-            />
-          ) : (
-            <a href={m.file_url} target="_blank" rel="noreferrer">
-              <RetryImage
-                src={m.file_url}
-                className={clsx('w-full object-cover', shown.length > 1 ? 'h-full' : 'max-h-[560px]')}
-              />
+          {m.media_type === 'IMAGE' && m.status !== 'PROCESSING' && m.status !== 'FAILED' ? (
+            <a href={m.file_url} target="_blank" rel="noreferrer" className="block h-full">
+              <MediaTile m={m} single={count === 1} />
             </a>
+          ) : (
+            <MediaTile m={m} single={count === 1} />
           )}
           {i === 3 && media.length > 4 && (
-            <div className="absolute inset-0 flex items-center justify-center bg-ink-900/55 text-2xl font-bold text-white">
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-ink-900/55 text-2xl font-bold text-white">
               +{media.length - 4}
             </div>
           )}
@@ -121,6 +159,20 @@ export default function PostCard({ post: initial, queryKeys = [['feed']] }) {
   const [shareText, setShareText] = useState('');
   const [report, setReport] = useState(null);
   useEffect(() => setPost(initial), [initial]);
+
+  // BG_MEDIA_01: ảnh bài viết được Celery nén nền. Khi còn tệp PROCESSING thì hỏi lại
+  // trạng thái mỗi 2 giây (tối đa ~2 phút) và chỉ tải ảnh khi đã READY, tránh tải URL chưa tồn tại.
+  const processing = post.media?.some((m) => m.status === 'PROCESSING');
+  const mediaPoll = useQuery({
+    queryKey: ['post-media', post.id],
+    queryFn: () => postApi.detail(post.id),
+    enabled: !!processing && !post._deleted,
+    refetchInterval: (query) => (query.state.dataUpdateCount >= 60 ? false : 2000),
+    gcTime: 0,
+  });
+  useEffect(() => {
+    if (mediaPoll.data?.media) setPost((p) => ({ ...p, media: mediaPoll.data.media }));
+  }, [mediaPoll.data]);
   const refresh = () => queryKeys.forEach((k) => qc.invalidateQueries({ queryKey: k }));
   const onError = (e) => toast.error(errorMessage(e));
 
