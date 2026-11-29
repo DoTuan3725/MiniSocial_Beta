@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ImagePlus, MessageCircle, Plus, Send, Users, LogOut } from 'lucide-react';
+import { ArrowLeft, ImagePlus, MessageCircle, Plus, Reply, Send, Users, LogOut, X } from 'lucide-react';
 import clsx from 'clsx';
 import { chatApi, mediaApi, userApi } from '../api/endpoints';
 import { Avatar, EmptyState, Modal, PageLoader, RetryImage, Spinner } from '../components/ui';
@@ -156,6 +156,8 @@ function Conversation({ id }) {
   const online = useRealtime((s) => s.online);
   const [text, setText] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [replyTo, setReplyTo] = useState(null);
+  const inputRef = useRef(null);
   const fileRef = useRef(null);
   const bottomRef = useRef(null);
   const listRef = useRef(null);
@@ -220,7 +222,17 @@ function Conversation({ id }) {
       return { ...old, pages };
     });
 
-  const sendMessage = async (payload) => {
+  const sendMessage = async (draft) => {
+    const payload = replyTo ? { ...draft, reply_to_id: replyTo.id } : draft;
+    const replyPreview = replyTo
+      ? {
+          id: replyTo.id,
+          sender_id: replyTo.sender_id,
+          content: replyTo.content,
+          file_type: replyTo.file_type,
+        }
+      : null;
+    setReplyTo(null);
     const client_id = `c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     pushLocal({
       id: client_id,
@@ -230,6 +242,7 @@ function Conversation({ id }) {
       created_at: new Date().toISOString(),
       pending: true,
       ...payload,
+      reply_to: replyPreview,
     });
     const viaWs = send({ type: 'message.send', conversation_id: id, client_id, ...payload });
     if (!viaWs) {
@@ -241,6 +254,23 @@ function Conversation({ id }) {
       }
     }
   };
+
+  const startReply = (m) => {
+    setReplyTo(m);
+    inputRef.current?.focus();
+  };
+
+  // Bấm vào trích dẫn -> cuộn tới tin nhắn gốc (nếu đã tải) và nháy sáng.
+  const jumpTo = (messageId) => {
+    const el = document.getElementById(`msg-${messageId}`);
+    if (!el) return toast.info('Tin nhắn gốc nằm ở phần cũ hơn, hãy tải thêm tin nhắn.');
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.classList.add('ring-2', 'ring-amber', 'rounded-2xl');
+    setTimeout(() => el.classList.remove('ring-2', 'ring-amber', 'rounded-2xl'), 1500);
+  };
+
+  const replyLabel = (r) =>
+    r.content || (r.file_type === 'VIDEO' ? 'Video' : r.file_type ? 'Hình ảnh' : 'Tin nhắn đã bị xóa');
 
   const onType = (v) => {
     setText(v);
@@ -352,10 +382,29 @@ function Conversation({ id }) {
             const prev = ordered[i - 1];
             const showName = !mine && c?.type === 'GROUP' && prev?.sender_id !== m.sender_id;
             return (
-              <div key={m.id} className={clsx('flex', mine ? 'justify-end' : 'justify-start')}>
+              <div
+                key={m.id}
+                id={`msg-${m.id}`}
+                className={clsx('group flex items-center gap-1', mine ? 'flex-row-reverse' : 'flex-row')}
+              >
                 <div className={clsx('max-w-[75%]', m.pending && 'opacity-60')}>
                   {showName && (
                     <p className="mb-0.5 ml-3 text-xs text-muted">{nameOf(m.sender_id)?.full_name}</p>
+                  )}
+                  {m.reply_to && (
+                    <button
+                      type="button"
+                      onClick={() => jumpTo(m.reply_to.id)}
+                      className={clsx(
+                        'mb-0.5 block max-w-full truncate rounded-xl border-l-4 border-amber bg-white/70 px-3 py-1 text-left text-xs text-muted',
+                        mine && 'ml-auto',
+                      )}
+                    >
+                      <span className="font-semibold text-text">
+                        {m.reply_to.sender_id === me.id ? 'Bạn' : nameOf(m.reply_to.sender_id)?.full_name}
+                      </span>
+                      : {replyLabel(m.reply_to)}
+                    </button>
                   )}
                   {m.file_url &&
                     (m.file_type === 'VIDEO' ? (
@@ -386,6 +435,17 @@ function Conversation({ id }) {
                     </p>
                   )}
                 </div>
+                {!m.pending && (
+                  <button
+                    type="button"
+                    onClick={() => startReply(m)}
+                    className="rounded-full p-1.5 text-muted opacity-0 hover:bg-white focus:opacity-100 group-hover:opacity-100"
+                    aria-label="Trả lời tin nhắn"
+                    title="Trả lời"
+                  >
+                    <Reply className="h-4 w-4" />
+                  </button>
+                )}
               </div>
             );
           })}
@@ -405,6 +465,25 @@ function Conversation({ id }) {
         </div>
       </div>
 
+      {replyTo && (
+        <div className="flex shrink-0 items-center gap-3 border-t border-line bg-white px-4 py-2 text-sm">
+          <Reply className="h-4 w-4 shrink-0 text-amber-600" />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold">
+              Đang trả lời {replyTo.sender_id === me.id ? 'chính bạn' : nameOf(replyTo.sender_id)?.full_name}
+            </p>
+            <p className="truncate text-xs text-muted">{replyLabel(replyTo)}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReplyTo(null)}
+            className="rounded-full p-1 hover:bg-paper"
+            aria-label="Hủy trả lời"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       <form onSubmit={submit} className="flex shrink-0 items-center gap-2 border-t border-line bg-white p-3">
         <input
           ref={fileRef}
@@ -425,6 +504,8 @@ function Conversation({ id }) {
           {uploading ? <Spinner className="h-5 w-5" /> : <ImagePlus className="h-5 w-5" />}
         </button>
         <input
+          ref={inputRef}
+          onKeyDown={(e) => e.key === 'Escape' && setReplyTo(null)}
           className="input rounded-full"
           placeholder="Aa"
           value={text}
