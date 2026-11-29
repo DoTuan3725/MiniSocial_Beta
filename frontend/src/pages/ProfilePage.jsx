@@ -36,6 +36,7 @@ function EditProfile({ profile, open, onClose }) {
     mutationFn: () => userApi.updateMe({ ...form, birth_date: form.birth_date || null }),
     onSuccess: (p) => {
       qc.setQueryData(['profile', p.id], p);
+      qc.setQueryData(['me-profile'], p);
       useAuth
         .getState()
         .setUser({ ...useAuth.getState().user, full_name: p.full_name, avatar_url: p.avatar_url });
@@ -123,6 +124,7 @@ export default function ProfilePage() {
     },
     onSuccess: (p) => {
       qc.setQueryData(['profile', userId], p);
+      qc.setQueryData(['me-profile'], p);
       useAuth.getState().setUser({ ...me, avatar_url: p.avatar_url });
       toast.success('Đã cập nhật ảnh. Ảnh sẽ hiển thị sau vài giây khi xử lý xong.');
     },
