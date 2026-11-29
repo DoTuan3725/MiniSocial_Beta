@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ImagePlus, MessageCircle, Plus, Send, Users, LogOut } from 'lucide-react';
@@ -169,16 +169,48 @@ function Conversation({ id }) {
   const msgs = useCursorList(['messages', id], (c) => chatApi.messages(id, c));
   const ordered = useMemo(() => [...msgs.items].reverse(), [msgs.items]);
   const lastId = ordered[ordered.length - 1]?.id;
+  const firstId = ordered[0]?.id;
+  const stickToBottom = useRef(true);
+  const prevScroll = useRef({ firstId: null, height: 0 });
+
+  const scrollToBottom = () => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+
+  // BG_CHAT_02: tin mới -> luôn cuộn xuống đáy như các ứng dụng chat thông thường.
+  useLayoutEffect(() => {
+    if (!lastId) return;
+    stickToBottom.current = true;
+    scrollToBottom();
+  }, [lastId]);
+
+  // Tải tin cũ hơn (chèn lên đầu) -> giữ nguyên vị trí đang xem, không bị nhảy.
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    const prev = prevScroll.current;
+    if (el && prev.firstId && firstId !== prev.firstId && !stickToBottom.current) {
+      el.scrollTop += el.scrollHeight - prev.height;
+    }
+    prevScroll.current = { firstId, height: el?.scrollHeight || 0 };
+  }, [firstId]);
 
   useEffect(() => {
     if (!lastId) return;
-    if (listRef.current) {
-      listRef.current.scrollTop = listRef.current.scrollHeight;
-    } else {
-      bottomRef.current?.scrollIntoView({ block: 'nearest' });
-    }
     if (!send({ type: 'read', conversation_id: id })) chatApi.read(id).catch(() => {});
   }, [lastId, id, send]);
+
+  const onListScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    prevScroll.current = { firstId, height: el.scrollHeight };
+  };
+
+  // Ảnh tải xong làm khung cao thêm: nếu đang ở đáy thì giữ ở đáy.
+  const onMediaLoad = () => {
+    if (stickToBottom.current) scrollToBottom();
+  };
 
   const pushLocal = (msg) =>
     qc.setQueryData(['messages', id], (old) => {
@@ -293,63 +325,84 @@ function Conversation({ id }) {
         )}
       </header>
 
-      <div ref={listRef} className="flex-1 min-h-0 space-y-1 overflow-y-auto bg-paper px-4 py-4">
-        {msgs.hasNextPage && (
-          <div className="flex justify-center pb-2">
-            <button
-              className="btn-ghost text-xs"
-              onClick={() => msgs.fetchNextPage()}
-              disabled={msgs.isFetchingNextPage}
-            >
-              {msgs.isFetchingNextPage ? <Spinner className="h-4 w-4" /> : 'Tải tin nhắn cũ hơn'}
-            </button>
-          </div>
-        )}
-        {msgs.isLoading && <PageLoader />}
-        {ordered.map((m, i) => {
-          const mine = m.sender_id === me.id;
-          const prev = ordered[i - 1];
-          const showName = !mine && c?.type === 'GROUP' && prev?.sender_id !== m.sender_id;
-          return (
-            <div key={m.id} className={clsx('flex', mine ? 'justify-end' : 'justify-start')}>
-              <div className={clsx('max-w-[75%]', m.pending && 'opacity-60')}>
-                {showName && (
-                  <p className="mb-0.5 ml-3 text-xs text-muted">{nameOf(m.sender_id)?.full_name}</p>
-                )}
-                {m.file_url &&
-                  (m.file_type === 'VIDEO' ? (
-                    <video src={m.file_url} controls className="mb-1 max-h-72 rounded-2xl" />
-                  ) : (
-                    <a href={m.file_url} target="_blank" rel="noreferrer">
-                      <RetryImage src={m.file_url} className="mb-1 max-h-72 rounded-2xl" />
-                    </a>
-                  ))}
-                {m.content && (
-                  <p
-                    className={clsx(
-                      'whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-2xl px-3.5 py-2 text-[15px]',
-                      mine ? 'bg-ink text-white' : 'bg-white text-text shadow-card',
-                    )}
-                    title={clockTime(m.created_at)}
-                  >
-                    {m.content}
-                  </p>
-                )}
-              </div>
+      <div
+        ref={listRef}
+        onScroll={onListScroll}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-paper px-4 py-4"
+      >
+        {/* mt-auto đẩy khối tin nhắn xuống đáy khi còn ít tin (BG_CHAT_02) */}
+        <div className="mt-auto space-y-1">
+          {msgs.hasNextPage && (
+            <div className="flex justify-center pb-2">
+              <button
+                className="btn-ghost text-xs"
+                onClick={() => {
+                  stickToBottom.current = false;
+                  msgs.fetchNextPage();
+                }}
+                disabled={msgs.isFetchingNextPage}
+              >
+                {msgs.isFetchingNextPage ? <Spinner className="h-4 w-4" /> : 'Tải tin nhắn cũ hơn'}
+              </button>
             </div>
-          );
-        })}
-        {seenBy.length > 0 && (
-          <p className="pr-1 text-right text-[11px] text-muted">
-            {c?.type === 'DIRECT'
-              ? 'Đã xem'
-              : `Đã xem bởi ${seenBy.map((s) => s.full_name.split(' ').pop()).join(', ')}`}
-          </p>
-        )}
-        {typers.length > 0 && (
-          <p className="text-xs italic text-muted">{typers.map((t) => t.name).join(', ')} đang soạn tin...</p>
-        )}
-        <div ref={bottomRef} />
+          )}
+          {msgs.isLoading && <PageLoader />}
+          {ordered.map((m, i) => {
+            const mine = m.sender_id === me.id;
+            const prev = ordered[i - 1];
+            const showName = !mine && c?.type === 'GROUP' && prev?.sender_id !== m.sender_id;
+            return (
+              <div key={m.id} className={clsx('flex', mine ? 'justify-end' : 'justify-start')}>
+                <div className={clsx('max-w-[75%]', m.pending && 'opacity-60')}>
+                  {showName && (
+                    <p className="mb-0.5 ml-3 text-xs text-muted">{nameOf(m.sender_id)?.full_name}</p>
+                  )}
+                  {m.file_url &&
+                    (m.file_type === 'VIDEO' ? (
+                      <video
+                        src={m.file_url}
+                        controls
+                        onLoadedMetadata={onMediaLoad}
+                        className="mb-1 max-h-72 rounded-2xl"
+                      />
+                    ) : (
+                      <a href={m.file_url} target="_blank" rel="noreferrer">
+                        <RetryImage
+                          src={m.file_url}
+                          onLoad={onMediaLoad}
+                          className="mb-1 max-h-72 rounded-2xl"
+                        />
+                      </a>
+                    ))}
+                  {m.content && (
+                    <p
+                      className={clsx(
+                        'whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-2xl px-3.5 py-2 text-[15px]',
+                        mine ? 'bg-ink text-white' : 'bg-white text-text shadow-card',
+                      )}
+                      title={clockTime(m.created_at)}
+                    >
+                      {m.content}
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          {seenBy.length > 0 && (
+            <p className="pr-1 text-right text-[11px] text-muted">
+              {c?.type === 'DIRECT'
+                ? 'Đã xem'
+                : `Đã xem bởi ${seenBy.map((s) => s.full_name.split(' ').pop()).join(', ')}`}
+            </p>
+          )}
+          {typers.length > 0 && (
+            <p className="text-xs italic text-muted">
+              {typers.map((t) => t.name).join(', ')} đang soạn tin...
+            </p>
+          )}
+          <div ref={bottomRef} />
+        </div>
       </div>
 
       <form onSubmit={submit} className="flex shrink-0 items-center gap-2 border-t border-line bg-white p-3">
