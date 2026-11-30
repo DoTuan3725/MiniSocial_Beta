@@ -16,7 +16,6 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { chatApi, mediaApi, userApi } from '../api/endpoints';
-import Lightbox from '../components/Lightbox';
 import { Avatar, EmptyState, Modal, PageLoader, RetryImage, Spinner } from '../components/ui';
 import { useCursorList } from '../hooks/useCursorList';
 import { errorMessage } from '../lib/errors';
@@ -280,7 +279,6 @@ function Conversation({ id }) {
   const [uploading, setUploading] = useState(false);
   const [replyTo, setReplyTo] = useState(null);
   const [editing, setEditing] = useState(false);
-  const [viewing, setViewing] = useState(null);
   const inputRef = useRef(null);
   const fileRef = useRef(null);
   const bottomRef = useRef(null);
@@ -542,18 +540,13 @@ function Conversation({ id }) {
                         className="mb-1 max-h-72 rounded-2xl"
                       />
                     ) : (
-                      <button
-                        type="button"
-                        className="block cursor-zoom-in"
-                        onClick={() => setViewing(m.file_url)}
-                        aria-label="Xem ảnh"
-                      >
+                      <a href={m.file_url} target="_blank" rel="noreferrer">
                         <RetryImage
                           src={m.file_url}
                           onLoad={onMediaLoad}
                           className="mb-1 max-h-72 rounded-2xl"
                         />
-                      </button>
+                      </a>
                     ))}
                   {m.content && (
                     <p
@@ -653,7 +646,6 @@ function Conversation({ id }) {
           <Send className="h-4 w-4" />
         </button>
       </form>
-      {viewing && <Lightbox items={[{ url: viewing, type: 'IMAGE' }]} onClose={() => setViewing(null)} />}
       {editing && c && <EditGroupChat conv={c} open={editing} onClose={() => setEditing(false)} />}
     </div>
   );
