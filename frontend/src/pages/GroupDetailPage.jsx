@@ -1,11 +1,21 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Lock, Globe2, LogOut, Settings, UserPlus, Check, X } from 'lucide-react';
-import { groupApi, postApi } from '../api/endpoints';
+import { Camera, Check, Globe2, Lock, LogOut, Settings, Trash2, UserPlus, X } from 'lucide-react';
+import { groupApi, mediaApi, postApi } from '../api/endpoints';
 import PostCard from '../components/PostCard';
 import PostComposer from '../components/PostComposer';
-import { Avatar, EmptyState, LoadMore, Modal, PageLoader, Tabs, UserLink } from '../components/ui';
+import {
+  Avatar,
+  EmptyState,
+  LoadMore,
+  Modal,
+  PageLoader,
+  RetryImage,
+  Spinner,
+  Tabs,
+  UserLink,
+} from '../components/ui';
 import { useCursorList } from '../hooks/useCursorList';
 import { errorMessage } from '../lib/errors';
 import { ROLE_LABEL, timeAgo } from '../lib/format';
@@ -13,6 +23,62 @@ import { useAuth } from '../store/auth';
 import { toast } from '../store/toast';
 
 const RANK = { MEMBER: 1, MOD: 2, ADMIN: 3 };
+
+/** UPDATE_GROUP_01: ảnh bìa nhóm; quản trị viên nhóm đổi hoặc gỡ ảnh ngay trên trang. */
+function GroupCover({ group, canEdit }) {
+  const qc = useQueryClient();
+  const fileRef = useRef(null);
+  const change = useMutation({
+    mutationFn: async (file) => {
+      const coverUrl = file ? (await mediaApi.upload(file, 'cover')).url : '';
+      return groupApi.update(group.id, { cover_url: coverUrl });
+    },
+    onSuccess: (g) => {
+      qc.setQueryData(['group', group.id], g);
+      qc.invalidateQueries({ queryKey: ['groups'] });
+      toast.success(g.cover_url ? 'Đã cập nhật ảnh bìa nhóm' : 'Đã gỡ ảnh bìa nhóm');
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  return (
+    <div className="relative h-32 bg-gradient-to-br from-ink to-ink-600 sm:h-44">
+      {group.cover_url && <RetryImage src={group.cover_url} alt="" className="h-full w-full object-cover" />}
+      {canEdit && (
+        <div className="absolute bottom-3 right-3 flex gap-2">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) change.mutate(file);
+            }}
+          />
+          <button
+            className="btn bg-white/90 text-ink hover:bg-white"
+            onClick={() => fileRef.current?.click()}
+            disabled={change.isPending}
+          >
+            {change.isPending ? <Spinner className="h-4 w-4" /> : <Camera className="h-4 w-4" />} Ảnh bìa
+          </button>
+          {group.cover_url && (
+            <button
+              className="btn bg-white/90 px-3 text-ink hover:bg-white"
+              onClick={() => change.mutate(null)}
+              disabled={change.isPending}
+              aria-label="Gỡ ảnh bìa"
+              title="Gỡ ảnh bìa"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function Members({ group, myRole }) {
   const qc = useQueryClient();
@@ -239,7 +305,7 @@ export default function GroupDetailPage() {
   return (
     <div className="mx-auto max-w-[760px] space-y-4">
       <section className="card overflow-hidden">
-        <div className="h-32 bg-gradient-to-br from-ink to-ink-600 sm:h-44" />
+        <GroupCover group={g} canEdit={isMember && membership?.role === 'ADMIN'} />
         <div className="p-5">
           <h1 className="text-2xl font-bold">{g.name}</h1>
           <p className="mt-1 flex items-center gap-1.5 text-sm text-muted">
