@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, Check, Globe2, Lock, LogOut, Settings, Trash2, UserPlus, X } from 'lucide-react';
 import { groupApi, mediaApi, postApi } from '../api/endpoints';
+import { confirmDialog } from '../components/ConfirmDialog';
 import PostCard from '../components/PostCard';
 import PostComposer from '../components/PostComposer';
 import {
@@ -171,9 +172,14 @@ function Members({ group, myRole }) {
               {canModerate && m.user.id !== me.id && RANK[m.role] < RANK[myRole] && (
                 <button
                   className="btn-danger px-3 py-1.5"
-                  onClick={() =>
-                    window.confirm(`Mời ${m.user.full_name} ra khỏi nhóm?`) && act.mutate({ kind: 'kick', m })
-                  }
+                  onClick={async () => {
+                    const ok = await confirmDialog({
+                      title: `Mời ${m.user.full_name} ra khỏi nhóm?`,
+                      confirmText: 'Xóa khỏi nhóm',
+                      danger: true,
+                    });
+                    if (ok) act.mutate({ kind: 'kick', m });
+                  }}
                 >
                   Xóa
                 </button>
@@ -247,9 +253,15 @@ function GroupSettings({ group, open, onClose }) {
         </button>
         <button
           className="btn-danger w-full"
-          onClick={() =>
-            window.confirm('Giải tán nhóm? Toàn bộ bài viết trong nhóm sẽ bị xóa.') && remove.mutate()
-          }
+          onClick={async () => {
+            const ok = await confirmDialog({
+              title: 'Giải tán nhóm?',
+              message: 'Toàn bộ bài viết trong nhóm sẽ bị xóa. Không thể hoàn tác.',
+              confirmText: 'Giải tán',
+              danger: true,
+            });
+            if (ok) remove.mutate();
+          }}
         >
           Giải tán nhóm
         </button>
@@ -325,7 +337,10 @@ export default function GroupDetailPage() {
             ) : (
               <button
                 className="btn-ghost"
-                onClick={() => window.confirm('Rời khỏi nhóm?') && leave.mutate()}
+                onClick={async () => {
+                  if (await confirmDialog({ title: 'Rời khỏi nhóm?', confirmText: 'Rời nhóm' }))
+                    leave.mutate();
+                }}
               >
                 <LogOut className="h-4 w-4" /> Rời nhóm
               </button>
