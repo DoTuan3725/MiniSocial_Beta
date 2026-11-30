@@ -13,6 +13,7 @@ class Conversation(BaseModel):
 
     type = models.CharField(max_length=10, choices=Type.choices, default=Type.DIRECT)
     title = models.CharField(max_length=100, blank=True, default="")
+    avatar_url = models.CharField(max_length=500, blank=True, default="")  # UPDATE_CHAT_01: ảnh nhóm chat
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="created_conversations"
     )

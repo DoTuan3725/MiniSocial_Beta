@@ -195,3 +195,28 @@ def test_reply_over_websocket(user, other):
     msg, err = async_to_sync(scenario)()
     assert msg["type"] == "message.new" and msg["data"]["reply_to"]["content"] == "Câu hỏi"
     assert err["type"] == "error"
+
+
+def test_rename_and_change_group_chat_avatar(user, other, settings):
+    """UPDATE_CHAT_01: đổi tên và ảnh nhóm chat sau khi tạo; chat 1-1 không đổi được."""
+    third = UserFactory()
+    befriend(user, other)
+    befriend(user, third)
+    a, b = auth_client(user), auth_client(other)
+    cid = a.post(
+        "/api/v1/chat/conversations/group/",
+        {"title": "Cũ", "member_ids": [str(other.id), str(third.id)]},
+        format="json",
+    ).data["data"]["id"]
+    avatar = settings.MEDIA_PUBLIC_BASE_URL + "/avatars/nhom.webp"
+    r = b.patch(f"/api/v1/chat/conversations/{cid}/", {"title": "Nhóm đồ án", "avatar_url": avatar}, format="json")
+    assert r.status_code == 200
+    assert r.data["data"]["title"] == "Nhóm đồ án" and r.data["data"]["avatar_url"] == avatar
+    assert a.get("/api/v1/chat/conversations/").data["data"][0]["title"] == "Nhóm đồ án"
+    assert b.patch(f"/api/v1/chat/conversations/{cid}/", {"title": "   "}, format="json").status_code == 400
+    bad = b.patch(f"/api/v1/chat/conversations/{cid}/", {"avatar_url": "https://evil.com/x.png"}, format="json")
+    assert bad.status_code == 400
+    outsider = auth_client(UserFactory())
+    assert outsider.patch(f"/api/v1/chat/conversations/{cid}/", {"title": "Hack"}, format="json").status_code == 403
+    direct = a.post("/api/v1/chat/conversations/direct/", {"user_id": str(other.id)}, format="json").data["data"]["id"]
+    assert a.patch(f"/api/v1/chat/conversations/{direct}/", {"title": "x"}, format="json").status_code == 400

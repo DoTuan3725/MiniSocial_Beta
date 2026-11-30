@@ -60,10 +60,23 @@ class GroupConversationView(APIView):
         )
 
 
+class GroupChatUpdateSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    avatar_url = serializers.CharField(max_length=500, required=False, allow_blank=True)
+
+
 class ConversationDetailView(APIView):
     def get(self, request, conversation_id):
         m = services.assert_member(request.user, conversation_id)
         return api_success(services.conversation_payload(m.conversation, request.user))
+
+    @extend_schema(request=GroupChatUpdateSerializer)
+    def patch(self, request, conversation_id):
+        """UPDATE_CHAT_01: đổi tên / ảnh nhóm chat."""
+        s = GroupChatUpdateSerializer(data=request.data, partial=True)
+        s.is_valid(raise_exception=True)
+        conv = services.update_group_chat(request.user, conversation_id, s.validated_data)
+        return api_success(services.conversation_payload(conv, request.user), "Đã cập nhật nhóm chat")
 
 
 class MembersView(APIView):

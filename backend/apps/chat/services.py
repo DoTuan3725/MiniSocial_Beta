@@ -46,6 +46,7 @@ def conversation_payload(conv, user):
     return {
         "id": str(conv.id),
         "type": conv.type,
+        "avatar_url": conv.avatar_url,
         "title": conv.title
         or ", ".join(summaries[str(m.user_id)]["full_name"] for m in others if str(m.user_id) in summaries),
         "members": [
@@ -131,6 +132,40 @@ def _validate_new_members(user, ids):
     invalid = [i for i in ids if str(i) not in friend_ids]
     if invalid:
         raise ServiceError("Chỉ có thể thêm bạn bè vào nhóm chat", errors={"member_ids": invalid})
+
+
+def update_group_chat(user, conversation_id, data):
+    """
+    UPDATE_CHAT_01: đổi tên / ảnh nhóm chat sau khi tạo.
+    Mọi thành viên đều đổi được (giống Messenger); các thành viên khác nhận sự kiện realtime.
+    """
+    m = assert_member(user, conversation_id)
+    conv = m.conversation
+    if conv.type != Conversation.Type.GROUP:
+        raise ServiceError("Chỉ đổi được tên và ảnh của nhóm chat")
+    fields = []
+    if "title" in data:
+        title = sanitize_text(data["title"], 100)
+        if not title:
+            raise ServiceError("Tên nhóm chat không được để trống", errors={"title": ["Bắt buộc"]})
+        conv.title = title
+        fields.append("title")
+    if "avatar_url" in data:
+        url = (data["avatar_url"] or "").strip()
+        if url and not url.startswith(settings.MEDIA_PUBLIC_BASE_URL):
+            raise ServiceError("Ảnh phải được tải lên qua hệ thống", errors={"avatar_url": ["URL không hợp lệ"]})
+        conv.avatar_url = url
+        fields.append("avatar_url")
+    if fields:
+        conv.save(update_fields=fields + ["updated_at"])
+        payload = {
+            "conversation_id": str(conv.id),
+            "title": conv.title,
+            "avatar_url": conv.avatar_url,
+            "updated_by": str(user.id),
+        }
+        transaction.on_commit(lambda: push_to_users(member_ids(conv.id), "conversation.updated", payload))
+    return conv
 
 
 @transaction.atomic
