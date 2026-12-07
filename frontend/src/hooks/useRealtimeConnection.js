@@ -21,6 +21,8 @@ export function useRealtimeConnection() {
     let ws;
     let pingTimer;
     let reconnectTimer;
+    let stableTimer;
+    let lastPresenceAt = 0;
     let closedByUs = false;
     const store = useRealtime.getState();
 
@@ -67,12 +69,18 @@ export function useRealtimeConnection() {
       ws = new WebSocket(`${wsBaseUrl()}/ws/chat/?token=${encodeURIComponent(token)}`);
       store.setSocket(ws);
       ws.onopen = () => {
-        retry.current = 0;
         store.setConnected(true);
-        chatApi
-          .presence()
-          .then((d) => useRealtime.getState().setOnline(d.online))
-          .catch(() => {});
+        stableTimer = setTimeout(() => {
+          retry.current = 0;
+        }, 10000);
+        const now = Date.now();
+        if (now - lastPresenceAt > 15000) {
+          lastPresenceAt = now;
+          chatApi
+            .presence()
+            .then((d) => useRealtime.getState().setOnline(d.online))
+            .catch(() => {});
+        }
         pingTimer = setInterval(
           () => ws.readyState === 1 && ws.send(JSON.stringify({ type: 'ping' })),
           25000,
@@ -87,6 +95,7 @@ export function useRealtimeConnection() {
       };
       ws.onclose = () => {
         clearInterval(pingTimer);
+        clearTimeout(stableTimer);
         store.setConnected(false);
         if (closedByUs) return;
         const delay = Math.min(15000, 1000 * 2 ** retry.current++);
@@ -98,6 +107,7 @@ export function useRealtimeConnection() {
     return () => {
       closedByUs = true;
       clearInterval(pingTimer);
+      clearTimeout(stableTimer);
       clearTimeout(reconnectTimer);
       ws?.close();
       store.setSocket(null);
